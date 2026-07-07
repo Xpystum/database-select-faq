@@ -1,0 +1,1339 @@
+<!DOCTYPE html>
+<html lang="ru" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Стратегии развёртывания релизов — интерактивный разбор</title>
+<meta name="description" content="Шесть стратегий деплоя с интерактивными демонстрациями: Recreate, Rolling Update, Blue-Green, Canary, Feature Flags, Shadow. Объяснения, схемы и сравнение для системного дизайна.">
+<meta name="theme-color" content="#fbfaf8">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Стратегии развёртывания релизов — интерактивный разбор">
+<meta property="og:description" content="Шесть способов выкатить новую версию сервиса, с живыми демонстрациями. Recreate, Rolling, Blue-Green, Canary, Feature Flags, Shadow.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#FBFAF8; --surface:#FFFFFF; --surface-2:#F3F1EC; --inset:#F7F5F0;
+  --ink:#1B1E24; --ink-2:#565B66; --ink-3:#8A8F99;
+  --line:#E7E4DC; --line-2:#D4D0C6;
+  --wire:#1F5C8C; --wire-bg:#E9F1F8; --wire-line:#2E6FA3;
+  --good:#2E7D52; --good-bg:#E6F2EB;
+  --bad:#B4452F;  --bad-bg:#F8EAE5;
+  --warn:#946410; --warn-bg:#F8F0DD;
+  --adv:#5A4AB5;  --adv-bg:#EDEBFB;
+  --header-h:56px; --maxw:1000px; --radius:12px;
+  --shadow:0 1px 2px rgba(27,30,36,.04),0 8px 24px rgba(27,30,36,.05);
+}
+html[data-theme="dark"]{
+  --bg:#13171D; --surface:#1A1F27; --surface-2:#222831; --inset:#1E242C;
+  --ink:#E9E7E1; --ink-2:#ABB0BA; --ink-3:#767C87;
+  --line:#2A3039; --line-2:#39404B;
+  --wire:#79B4E8; --wire-bg:#16283A; --wire-line:#5B9BD4;
+  --good:#62C28E; --good-bg:#14281E;
+  --bad:#E68A6F;  --bad-bg:#2E1A14;
+  --warn:#DEAC4E; --warn-bg:#2C2310;
+  --adv:#A294EE;  --adv-bg:#1D1933;
+  --shadow:0 1px 2px rgba(0,0,0,.3),0 8px 24px rgba(0,0,0,.35);
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:calc(var(--header-h) + 64px)}
+body{
+  margin:0;background:var(--bg);color:var(--ink);
+  font-family:"IBM Plex Sans",system-ui,sans-serif;font-weight:400;
+  line-height:1.7;-webkit-font-smoothing:antialiased;
+  transition:background .25s,color .25s;
+}
+.wrap{max-width:var(--maxw);margin:0 auto;padding:0 24px}
+.mono{font-family:"IBM Plex Mono",ui-monospace,monospace}
+
+/* ---- sticky header ---- */
+.topbar{
+  position:sticky;top:0;z-index:50;height:var(--header-h);
+  background:color-mix(in srgb,var(--bg) 86%,transparent);
+  backdrop-filter:saturate(140%) blur(10px);
+  border-bottom:1px solid var(--line);
+}
+.topbar .row{display:flex;align-items:center;justify-content:space-between;height:100%}
+.brand{display:flex;align-items:center;gap:10px;font-weight:600;font-size:15px;letter-spacing:-.01em}
+.brand .dot{width:9px;height:9px;border-radius:50%;background:var(--wire);box-shadow:0 0 0 4px var(--wire-bg)}
+.brand .lo{color:var(--ink-3);font-weight:400}
+.tgl{
+  width:38px;height:38px;border-radius:10px;border:1px solid var(--line-2);
+  background:var(--surface);color:var(--ink-2);cursor:pointer;display:grid;place-items:center;
+  transition:background .15s,border-color .15s,color .15s;
+}
+.tgl:hover{background:var(--surface-2);color:var(--ink)}
+.tgl svg{width:18px;height:18px}
+.tgl .moon{display:none}
+html[data-theme="dark"] .tgl .sun{display:none}
+html[data-theme="dark"] .tgl .moon{display:block}
+
+/* ---- hero ---- */
+.hero{padding:72px 0 36px}
+.eyebrow{
+  font-family:"IBM Plex Mono",monospace;font-size:12.5px;font-weight:500;letter-spacing:.18em;
+  text-transform:uppercase;color:var(--wire);margin:0 0 18px;
+}
+.hero h1{
+  font-size:clamp(32px,5.4vw,52px);line-height:1.05;font-weight:700;letter-spacing:-.025em;
+  margin:0 0 18px;max-width:17ch;
+}
+.hero p.lead{font-size:clamp(16px,2.1vw,19px);color:var(--ink-2);max-width:62ch;margin:0 0 40px;font-weight:300}
+
+/* hero traffic visual */
+.stage{
+  background:var(--surface);border:1px solid var(--line);border-radius:16px;
+  padding:8px;box-shadow:var(--shadow);overflow:hidden;
+}
+.stage svg{display:block;width:100%;height:auto}
+.s-node{fill:var(--surface-2);stroke:var(--line-2)}
+.s-node.lb{fill:var(--wire-bg);stroke:var(--wire-line)}
+.s-node.stb{fill:var(--good-bg);stroke:var(--good)}
+.s-node.can{fill:var(--adv-bg);stroke:var(--adv)}
+.s-lbl{fill:var(--ink);font:500 14px "IBM Plex Sans",sans-serif}
+.s-sub{fill:var(--ink-3);font:400 11.5px "IBM Plex Mono",monospace}
+.s-wire{stroke:var(--line-2);stroke-width:1.5;fill:none}
+.s-dot{fill:var(--wire)}
+.s-dot.can{fill:var(--adv)}
+
+/* ---- section scaffolding ---- */
+section{padding:30px 0}
+.sec-head{display:flex;align-items:baseline;gap:14px;margin:0 0 8px}
+.sec-num{font-family:"IBM Plex Mono",monospace;font-size:13px;color:var(--ink-3);font-weight:500}
+h2{font-size:clamp(22px,3vw,30px);font-weight:600;letter-spacing:-.02em;margin:0}
+.sec-intro{color:var(--ink-2);max-width:64ch;margin:14px 0 0}
+.divider{height:1px;background:var(--line);border:0;margin:6px 0}
+
+/* ---- nav chips ---- */
+.nav{
+  position:sticky;top:var(--header-h);z-index:40;
+  background:color-mix(in srgb,var(--bg) 90%,transparent);
+  backdrop-filter:blur(8px);border-bottom:1px solid var(--line);
+}
+.nav .scroll{display:flex;gap:8px;overflow-x:auto;padding:12px 0;scrollbar-width:none}
+.nav .scroll::-webkit-scrollbar{display:none}
+.chip{
+  flex:0 0 auto;font-family:"IBM Plex Mono",monospace;font-size:12.5px;font-weight:500;
+  padding:6px 13px;border-radius:20px;border:1px solid var(--line-2);
+  background:var(--surface);color:var(--ink-2);text-decoration:none;white-space:nowrap;
+  transition:all .15s;
+}
+.chip:hover{border-color:var(--wire-line);color:var(--wire)}
+.chip.active{background:var(--wire);border-color:var(--wire);color:#fff}
+html[data-theme="dark"] .chip.active{color:#0f1419}
+
+/* ---- strategy card ---- */
+.algo{
+  background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);
+  padding:28px;box-shadow:var(--shadow);
+}
+.algo + .algo{margin-top:28px}
+.algo-top{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;flex-wrap:wrap}
+.algo-name{font-size:22px;font-weight:600;letter-spacing:-.015em;margin:0}
+.algo-tag{font-size:13.5px;color:var(--ink-2);margin:4px 0 0}
+.badge{
+  font-family:"IBM Plex Mono",monospace;font-size:11.5px;font-weight:500;letter-spacing:.04em;
+  padding:5px 11px;border-radius:7px;white-space:nowrap;border:1px solid transparent;
+}
+.b-simple{background:var(--good-bg);color:var(--good);border-color:color-mix(in srgb,var(--good) 30%,transparent)}
+.b-smart{background:var(--wire-bg);color:var(--wire);border-color:color-mix(in srgb,var(--wire) 35%,transparent)}
+.b-sticky{background:var(--warn-bg);color:var(--warn);border-color:color-mix(in srgb,var(--warn) 32%,transparent)}
+.b-adv{background:var(--adv-bg);color:var(--adv);border-color:color-mix(in srgb,var(--adv) 32%,transparent)}
+
+.formula{
+  font-family:"IBM Plex Mono",monospace;font-size:13.5px;color:var(--wire);
+  background:var(--inset);border:1px solid var(--line);border-radius:8px;
+  padding:11px 14px;margin:20px 0 16px;overflow-x:auto;
+}
+.explain{color:var(--ink-2);margin:0 0 22px;font-size:15px}
+.explain code{font-family:"IBM Plex Mono",monospace;font-size:13px;background:var(--inset);padding:1px 6px;border-radius:5px;color:var(--ink)}
+
+/* demo */
+.demo{border:1px solid var(--line);border-radius:10px;padding:18px;background:var(--inset)}
+.servers{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:14px}
+.srv{background:var(--surface);border:1px solid var(--line-2);border-radius:10px;padding:12px 10px;text-align:center;transition:border-color .2s,background .2s}
+.srv.hit{border-color:var(--good);background:var(--good-bg)}
+.srv.busy{border-color:var(--bad);background:var(--bad-bg)}
+.srv.wt{border-color:var(--wire-line)}
+.srv-name{font-size:12.5px;font-weight:500;color:var(--ink);margin-bottom:6px}
+.srv-num{font-family:"IBM Plex Mono",monospace;font-size:26px;font-weight:600;color:var(--ink-2);line-height:1}
+.srv.hit .srv-num{color:var(--good)}
+.srv.busy .srv-num{color:var(--bad)}
+.srv-sub{font-family:"IBM Plex Mono",monospace;font-size:10.5px;color:var(--ink-3);margin-top:5px}
+.srv-wt{font-family:"IBM Plex Mono",monospace;font-size:11px;color:var(--wire);font-weight:500;margin-top:4px}
+.log{
+  font-family:"IBM Plex Mono",monospace;font-size:12px;line-height:1.7;color:var(--ink-2);
+  background:var(--surface);border:1px solid var(--line);border-radius:8px;
+  padding:10px 12px;min-height:66px;margin-bottom:14px;
+}
+.log .g{color:var(--good);font-weight:500}
+.log .b{color:var(--wire);font-weight:500}
+.log .p{color:var(--adv);font-weight:500}
+.log .r{color:var(--bad)}
+.controls{display:flex;flex-wrap:wrap;gap:8px}
+.btn{
+  font-family:"IBM Plex Sans",sans-serif;font-size:13.5px;font-weight:500;
+  padding:8px 15px;border-radius:9px;border:1px solid var(--line-2);
+  background:var(--surface);color:var(--ink);cursor:pointer;transition:all .15s;
+}
+.btn:hover{background:var(--surface-2)}
+.btn:active{transform:scale(.98)}
+.btn.primary{border-color:var(--good);color:var(--good)}
+.btn.primary:hover{background:var(--good-bg)}
+.btn.bad{border-color:var(--bad);color:var(--bad)}
+.btn.bad:hover{background:var(--bad-bg)}
+.btn.accent{border-color:var(--wire-line);color:var(--wire)}
+.btn.accent:hover{background:var(--wire-bg)}
+.btn.adv{border-color:var(--adv);color:var(--adv)}
+.btn.adv:hover{background:var(--adv-bg)}
+
+/* ---- deployment-specific UI ---- */
+/* instance states */
+.srv.up{border-color:var(--warn);background:var(--warn-bg)}
+.srv.up .srv-num{color:var(--warn)}
+.srv.down{border-color:var(--bad);background:var(--bad-bg)}
+.srv.down .srv-num{color:var(--bad)}
+.srv.v2live{border-color:var(--adv);background:var(--adv-bg)}
+.srv.v2live .srv-num{color:var(--adv)}
+.dep .srv-num{font-size:20px}
+
+/* metrics readout */
+.metrics{display:flex;gap:22px;flex-wrap:wrap;font-family:"IBM Plex Mono",monospace;font-size:12px;color:var(--ink-2);margin-bottom:12px}
+.metrics b{color:var(--ink);font-weight:600}
+.metrics .mok b{color:var(--good)} .metrics .mbad b{color:var(--bad)} .metrics .madv b{color:var(--adv)}
+
+/* traffic split bar (canary) */
+.split{display:flex;height:36px;border-radius:9px;overflow:hidden;border:1px solid var(--line-2);margin-bottom:14px;background:var(--surface)}
+.split-seg{display:flex;align-items:center;justify-content:center;font-family:"IBM Plex Mono",monospace;font-size:12px;font-weight:600;color:#fff;transition:width .45s ease;white-space:nowrap;overflow:hidden}
+.split-stable{background:var(--wire)}
+.split-canary{background:var(--adv)}
+html[data-theme="dark"] .split-seg{color:#0f1419}
+
+/* env blocks (blue-green) */
+.envs{display:grid;grid-template-columns:1fr auto 1fr;gap:12px;align-items:center;margin-bottom:14px}
+.env{border:1px solid var(--line-2);border-radius:10px;padding:14px;text-align:center;background:var(--surface);transition:border-color .25s,box-shadow .25s}
+.env .etag{font-family:"IBM Plex Mono",monospace;font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;margin-bottom:6px}
+.env.blue .etag{color:var(--wire)}
+.env.green-e .etag{color:var(--good)}
+.env .ever{font-family:"IBM Plex Mono",monospace;font-size:22px;font-weight:600;color:var(--ink);line-height:1}
+.env .estat{font-family:"IBM Plex Mono",monospace;font-size:10.5px;color:var(--ink-3);margin-top:6px}
+.env.live{box-shadow:0 0 0 2px var(--good)}
+.env.live .estat{color:var(--good)}
+.env.flash{border-color:var(--good)}
+.envswitch{text-align:center;font-family:"IBM Plex Mono",monospace;font-size:11px;color:var(--wire);white-space:nowrap;padding:0 4px}
+
+/* toggle switch + segments (feature flags) */
+.flagline{display:flex;align-items:center;gap:22px;flex-wrap:wrap;margin-bottom:14px}
+.switch{position:relative;display:inline-flex;align-items:center;gap:10px;cursor:pointer;user-select:none}
+.switch input{position:absolute;opacity:0;width:0;height:0}
+.track{width:46px;height:26px;border-radius:14px;background:var(--line-2);transition:background .2s;position:relative;flex:0 0 auto}
+.track::after{content:"";position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:#fff;transition:transform .2s;box-shadow:0 1px 3px rgba(0,0,0,.25)}
+.switch input:checked + .track{background:var(--good)}
+.switch input:checked + .track::after{transform:translateX(20px)}
+.switch .lbl{font-family:"IBM Plex Mono",monospace;font-size:12.5px;font-weight:500;color:var(--ink)}
+.segwrap{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+.segwrap .cap{font-family:"IBM Plex Mono",monospace;font-size:11px;color:var(--ink-3)}
+.segs{display:flex;gap:6px;flex-wrap:wrap}
+.seg{font-family:"IBM Plex Mono",monospace;font-size:11.5px;padding:5px 11px;border-radius:7px;border:1px solid var(--line-2);background:var(--surface);color:var(--ink-2);cursor:pointer;transition:all .15s}
+.seg:hover{border-color:var(--wire-line);color:var(--wire)}
+.seg.on{background:var(--wire);border-color:var(--wire);color:#fff}
+html[data-theme="dark"] .seg.on{color:#0f1419}
+
+/* "what user sees" panel */
+.usersee{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px}
+.seebox{border:1px solid var(--line-2);border-radius:9px;padding:14px 12px;text-align:center;background:var(--surface);transition:all .2s}
+.seebox .cap{font-family:"IBM Plex Mono",monospace;font-size:10.5px;letter-spacing:.05em;text-transform:uppercase;color:var(--ink-3);margin-bottom:6px}
+.seebox .val{font-size:14px;font-weight:600;color:var(--ink-2)}
+.seebox.act{border-color:var(--good);background:var(--good-bg)}
+.seebox.act .val{color:var(--good)}
+.seebox.actv2{border-color:var(--adv);background:var(--adv-bg)}
+.seebox.actv2 .val{color:var(--adv)}
+
+/* fit cards */
+.fit{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:20px}
+.fit-card{border:1px solid var(--line);border-radius:9px;padding:13px 15px;background:var(--surface)}
+.fit-card.good{border-color:color-mix(in srgb,var(--good) 35%,transparent)}
+.fit-card.bad{border-color:color-mix(in srgb,var(--bad) 35%,transparent)}
+.fit-title{font-family:"IBM Plex Mono",monospace;font-size:11.5px;font-weight:500;letter-spacing:.05em;margin-bottom:6px;display:flex;align-items:center;gap:7px}
+.fit-card.good .fit-title{color:var(--good)}
+.fit-card.bad .fit-title{color:var(--bad)}
+.fit-title svg{width:15px;height:15px}
+.fit-text{font-size:13.5px;color:var(--ink-2)}
+
+/* comparison table */
+.table-wrap{overflow-x:auto;border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow)}
+table{border-collapse:collapse;width:100%;min-width:760px;background:var(--surface)}
+th,td{text-align:left;padding:13px 16px;font-size:13.5px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-family:"IBM Plex Mono",monospace;font-size:11.5px;font-weight:500;letter-spacing:.05em;text-transform:uppercase;color:var(--ink-3);background:var(--inset)}
+td:first-child{font-weight:600;color:var(--ink)}
+tr:last-child td{border-bottom:0}
+tbody tr:hover{background:var(--inset)}
+.yes{color:var(--good);font-weight:500}
+.no{color:var(--ink-3)}
+.mid{color:var(--warn);font-weight:500}
+
+/* schema diagram */
+.schema{margin:22px 0;border:1px solid var(--line);border-radius:10px;background:var(--inset);padding:15px 16px 13px}
+.schema-lbl{font-family:"IBM Plex Mono",monospace;font-size:11px;font-weight:500;letter-spacing:.08em;text-transform:uppercase;color:var(--ink-3);margin-bottom:10px}
+.schema svg{display:block;width:100%;height:auto}
+.schema-cap{font-size:13.5px;color:var(--ink-2);margin:11px 2px 0;line-height:1.55}
+.schema-cap b{color:var(--ink);font-weight:600}
+.dgm .box{fill:var(--surface);stroke:var(--line-2);stroke-width:1}
+.dgm .lb{fill:var(--wire-bg);stroke:var(--wire-line);stroke-width:1.2}
+.dgm .pick{fill:var(--good-bg);stroke:var(--good);stroke-width:1.4}
+.dgm .busy{fill:var(--bad-bg);stroke:var(--bad);stroke-width:1.2}
+.dgm .new{fill:var(--adv-bg);stroke:var(--adv);stroke-width:1.3}
+.dgm .wire{stroke:var(--line-2);stroke-width:1.5;fill:none}
+.dgm .pwire{stroke:var(--good);stroke-width:2;fill:none}
+.dgm .cwire{stroke:var(--adv);stroke-width:1.4;fill:none}
+.dgm .fwire{stroke:var(--ink-3);stroke-width:1.1;stroke-dasharray:4 4;fill:none}
+.dgm .ah{fill:none;stroke:var(--line-2);stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.dgm .ah-g{stroke:var(--good)}
+.dgm .ah-p{stroke:var(--adv)}
+.dgm .t{fill:var(--ink);font:500 13px "IBM Plex Sans",sans-serif}
+.dgm .s{fill:var(--ink-3);font:400 11px "IBM Plex Mono",monospace}
+.dgm .gs{fill:var(--good);font:500 11px "IBM Plex Mono",monospace}
+.dgm .rs{fill:var(--bad);font:500 11px "IBM Plex Mono",monospace}
+.dgm .ps{fill:var(--adv);font:500 11px "IBM Plex Mono",monospace}
+
+/* decision section */
+.decide{display:flex;flex-direction:column;gap:10px;margin-top:8px}
+.d-row{display:flex;align-items:center;gap:16px;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:14px 18px;box-shadow:var(--shadow)}
+.d-cond{flex:1;font-size:14.5px;color:var(--ink-2)}
+.d-cond b{color:var(--ink);font-weight:600}
+.d-arrow{color:var(--ink-3);flex:0 0 auto}
+.d-pick{flex:0 0 auto;font-family:"IBM Plex Mono",monospace;font-size:13px;font-weight:500;color:var(--wire);background:var(--wire-bg);border:1px solid color-mix(in srgb,var(--wire) 30%,transparent);padding:6px 12px;border-radius:8px;white-space:nowrap}
+
+/* callout */
+.callout{background:var(--wire-bg);border:1px solid color-mix(in srgb,var(--wire) 28%,transparent);border-radius:var(--radius);padding:20px 22px;margin-top:24px}
+.callout p{margin:0;font-size:14.5px;color:var(--ink)}
+.callout p + p{margin-top:10px}
+.callout strong{color:var(--wire)}
+
+/* footer */
+footer{border-top:1px solid var(--line);margin-top:48px;padding:36px 0 56px}
+.foot{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:16px;color:var(--ink-3);font-size:13px}
+.totop{font-family:"IBM Plex Mono",monospace;font-size:12.5px;color:var(--ink-2);text-decoration:none;border:1px solid var(--line-2);border-radius:8px;padding:7px 13px;transition:all .15s}
+.totop:hover{border-color:var(--wire-line);color:var(--wire)}
+
+@media (max-width:640px){
+  .wrap{padding:0 18px}
+  .hero{padding:48px 0 28px}
+  .algo{padding:20px}
+  .servers{gap:7px}
+  .srv-num{font-size:22px}
+  .dep .srv-num{font-size:18px}
+  .fit,.usersee{grid-template-columns:1fr}
+  .envs{grid-template-columns:1fr}
+  .envswitch{transform:rotate(90deg)}
+  .d-row{flex-wrap:wrap}
+  .d-arrow{display:none}
+}
+@media (prefers-reduced-motion:reduce){
+  html{scroll-behavior:auto}
+  *{transition:none!important}
+}
+
+/* ===== database-guide specific ===== */
+.poprow{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 18px}
+.poprow .plabel{font-family:"IBM Plex Mono",monospace;font-size:11px;color:var(--ink-3);flex:0 0 auto}
+.pops{display:flex;gap:7px;flex-wrap:wrap}
+.pop{font-family:"IBM Plex Mono",monospace;font-size:12px;padding:5px 12px;border-radius:20px;border:1px solid var(--line-2);background:var(--surface);color:var(--ink-2)}
+.pop.lead{background:var(--wire-bg);border-color:var(--wire);color:var(--wire);font-weight:600}
+
+.codeblock{font-family:"IBM Plex Mono",monospace;font-size:12.5px;line-height:1.7;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:9px;padding:12px 15px;overflow-x:auto;white-space:pre;margin-bottom:8px;transition:outline .2s}
+.codeblock .kk{color:var(--wire)}
+.codeblock .ss{color:var(--good)}
+.codeblock .nn{color:var(--adv)}
+
+.kvgrid{display:flex;flex-direction:column;gap:6px;margin-bottom:14px}
+.kvrow{display:grid;grid-template-columns:170px 1fr;gap:8px;align-items:stretch}
+.kvrow .kk{font-family:"IBM Plex Mono",monospace;font-size:12.5px;background:var(--wire-bg);color:var(--wire);border:1px solid color-mix(in srgb,var(--wire) 28%,transparent);border-radius:7px;padding:7px 11px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.kvrow .vv{font-family:"IBM Plex Mono",monospace;font-size:12.5px;background:var(--surface);border:1px solid var(--line-2);border-radius:7px;padding:7px 11px;color:var(--ink-2);overflow:hidden;text-overflow:ellipsis}
+.kvrow.hit .vv{border-color:var(--good);background:var(--good-bg);color:var(--good)}
+
+.iidx{display:flex;flex-direction:column;gap:4px;margin-bottom:14px}
+.iirow{display:grid;grid-template-columns:110px 1fr;gap:10px;align-items:center;font-family:"IBM Plex Mono",monospace;font-size:12px;padding:5px 8px;margin:0 -8px;border-radius:7px;transition:background .15s}
+.iirow .term{color:var(--adv);font-weight:600}
+.iirow .post{color:var(--ink-3)}
+.iirow.match{background:var(--adv-bg)}
+.iirow.match .post{color:var(--ink)}
+
+.colscan td.scan{background:var(--good-bg);color:var(--good);font-weight:600}
+.colscan th.scan{background:var(--good-bg);color:var(--good)}
+.colscan td.dim,.colscan th.dim{color:var(--ink-3);opacity:.45}
+
+.dgm .node{fill:var(--wire-bg);stroke:var(--wire-line);stroke-width:1.5;cursor:pointer;transition:all .2s}
+.dgm .node.sel{fill:var(--adv-bg);stroke:var(--adv);stroke-width:2.4}
+.dgm .node.n1{fill:var(--good-bg);stroke:var(--good);stroke-width:2}
+.dgm .node.n2{fill:var(--warn-bg);stroke:var(--warn);stroke-width:2}
+.dgm .edge{stroke:var(--line-2);stroke-width:1.5;transition:stroke .2s}
+.dgm .edge.on{stroke:var(--good);stroke-width:2.5}
+.dgm .nlabel{fill:var(--ink);font:500 12px "IBM Plex Sans",sans-serif;pointer-events:none;text-anchor:middle}
+
+.dgm .pt{fill:var(--wire);cursor:pointer;transition:all .15s}
+.dgm .pt.ctr{fill:var(--adv)}
+.dgm .pt.near{fill:var(--good)}
+.dgm .radius{fill:color-mix(in srgb,var(--adv) 9%,transparent);stroke:var(--adv);stroke-width:1.3;stroke-dasharray:5 4}
+.dgm .ptlabel{fill:var(--ink-3);font:400 10px "IBM Plex Mono",monospace;pointer-events:none}
+
+.spark{width:100%;height:auto;display:block;margin-bottom:12px;background:var(--surface);border:1px solid var(--line);border-radius:9px}
+.spark .sline{fill:none;stroke:var(--adv);stroke-width:2}
+.spark .axis{stroke:var(--line-2);stroke-width:1}
+.spark .win{fill:color-mix(in srgb,var(--good) 12%,transparent);stroke:var(--good);stroke-width:1}
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="wrap row">
+    <div class="brand"><span class="dot"></span>Базы данных <span class="lo">/ системный дизайн</span></div>
+    <button class="tgl" id="themeBtn" aria-label="Переключить тему" title="Светлая / тёмная тема">
+      <svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M19 5l-1.5 1.5M6.5 17.5L5 19"/></svg>
+      <svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>
+    </button>
+  </div>
+</header>
+
+<div class="hero wrap">
+  <p class="eyebrow">Системный дизайн · Databases</p>
+  <h1>Типы баз данных и когда что брать</h1>
+  <p class="lead">Нет «лучшей» базы — есть подходящая под модель данных и паттерн запросов. Разбираем 10 типов хранилищ: что за модель внутри, самые популярные движки и в каком случае каждый оправдан. С интерактивными демонстрациями.</p>
+
+  <div class="stage">
+    <svg viewBox="0 0 800 250" role="img" aria-label="Схема: одно приложение использует несколько специализированных баз — SQL, кэш, поиск, аналитику и объектное хранилище">
+      <defs>
+        <marker id="ah" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+          <path d="M2 1L8 5L2 9" fill="none" stroke="var(--line-2)" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+        </marker>
+      </defs>
+      <line class="s-wire" x1="192" y1="125" x2="352" y2="125" marker-end="url(#ah)"/>
+      <line class="s-wire" x1="468" y1="125" x2="596" y2="33"  marker-end="url(#ah)"/>
+      <line class="s-wire" x1="468" y1="125" x2="596" y2="79"  marker-end="url(#ah)"/>
+      <line class="s-wire" x1="468" y1="125" x2="596" y2="125" marker-end="url(#ah)"/>
+      <line class="s-wire" x1="468" y1="125" x2="596" y2="171" marker-end="url(#ah)"/>
+      <line class="s-wire" x1="468" y1="125" x2="596" y2="217" marker-end="url(#ah)"/>
+      <rect class="s-node" x="42" y="101" width="150" height="48" rx="11"/>
+      <text class="s-lbl" x="117" y="122" text-anchor="middle">Приложение</text>
+      <text class="s-sub" x="117" y="139" text-anchor="middle">один сервис</text>
+      <rect class="s-node lb" x="356" y="103" width="112" height="44" rx="11"/>
+      <text class="s-lbl" x="412" y="129" text-anchor="middle">данные</text>
+      <rect class="s-node stb" x="598" y="14" width="184" height="38" rx="9"/>
+      <text class="s-lbl" x="612" y="38">PostgreSQL</text><text class="s-sub" x="770" y="38" text-anchor="end">заказы</text>
+      <rect class="s-node" x="598" y="60" width="184" height="38" rx="9"/>
+      <text class="s-lbl" x="612" y="84">Redis</text><text class="s-sub" x="770" y="84" text-anchor="end">кэш, сессии</text>
+      <rect class="s-node" x="598" y="106" width="184" height="38" rx="9"/>
+      <text class="s-lbl" x="612" y="130">Elasticsearch</text><text class="s-sub" x="770" y="130" text-anchor="end">поиск</text>
+      <rect class="s-node" x="598" y="152" width="184" height="38" rx="9"/>
+      <text class="s-lbl" x="612" y="176">ClickHouse</text><text class="s-sub" x="770" y="176" text-anchor="end">аналитика</text>
+      <rect class="s-node can" x="598" y="198" width="184" height="38" rx="9"/>
+      <text class="s-lbl" x="612" y="222">S3</text><text class="s-sub" x="770" y="222" text-anchor="end">файлы</text>
+      <g id="traffic"></g>
+    </svg>
+  </div>
+</div>
+
+<nav class="nav">
+  <div class="wrap scroll" id="chips">
+    <a class="chip" href="#intro">Зачем разные</a>
+    <a class="chip" href="#relational">Реляционные</a>
+    <a class="chip" href="#keyvalue">Key-Value</a>
+    <a class="chip" href="#document">Документные</a>
+    <a class="chip" href="#widecolumn">Wide-column</a>
+    <a class="chip" href="#search">Поисковые</a>
+    <a class="chip" href="#olap">Аналитические</a>
+    <a class="chip" href="#timeseries">Time-series</a>
+    <a class="chip" href="#graph">Графовые</a>
+    <a class="chip" href="#blob">Blob storage</a>
+    <a class="chip" href="#geo">Гео</a>
+    <a class="chip" href="#compare">Сравнение</a>
+    <a class="chip" href="#choose">Как выбирать</a>
+    <a class="chip" href="#oltp-olap">OLTP vs OLAP</a>
+  </div>
+</nav>
+
+<main class="wrap">
+
+  <section id="intro">
+    <div class="sec-head"><span class="sec-num">00</span><h2>Зачем разные базы данных</h2></div>
+    <hr class="divider">
+    <p class="sec-intro">Все базы решают одну задачу — хранить и отдавать данные — но оптимизированы под разное. Реляционная сильна в транзакциях и связях, но проседает на полнотекстовом поиске; колоночная летает на аналитике, но не годится для точечных обновлений. Тип БД выбирают по трём осям: <b>модель данных</b> (таблицы / документы / граф), <b>паттерн запросов</b> (точечный доступ, аналитика, поиск, обход связей) и <b>требования</b> к консистентности, масштабу и латентности.</p>
+    <div class="callout">
+      <p><strong>Ключевая идея для интервью — polyglot persistence.</strong> Реальное приложение почти никогда не живёт на одной базе. Типичный стек: PostgreSQL как основное хранилище (заказы, пользователи), Redis для кэша и сессий, Elasticsearch для поиска, ClickHouse для аналитики, S3 для файлов. Каждая база делает то, в чём она лучшая. На собеседовании не называй базу сразу — сначала уточни модель данных и паттерн доступа, и выбор станет очевиден.</p>
+    </div>
+  </section>
+
+  <!-- 01 RELATIONAL -->
+  <section id="relational">
+    <div class="sec-head"><span class="sec-num">01</span><h2>Реляционные (SQL)</h2></div>
+    <hr class="divider">
+    <div class="algo">
+      <div class="algo-top">
+        <div><p class="algo-name">Реляционные · RDBMS</p><p class="algo-tag">Строки и таблицы, связи через ключи, строгие транзакции</p></div>
+        <span class="badge b-smart">ACID · SQL</span>
+      </div>
+      <div class="poprow"><span class="plabel">популярные:</span><div class="pops"><span class="pop lead">PostgreSQL</span><span class="pop">MySQL</span><span class="pop">SQLite</span></div></div>
+      <div class="formula">SELECT * FROM orders JOIN users ON orders.user_id = users.id   // строки + связи + ACID</div>
+      <p class="explain">Данные лежат в таблицах со строгой схемой, связи между таблицами — через внешние ключи, а запросы собирают их через <code>JOIN</code>. Главное — транзакции с гарантиями <code>ACID</code>: группа изменений применяется целиком или не применяется вовсе. Это дефолтный выбор, пока нет причины взять что-то специализированное. PostgreSQL к тому же умеет JSONB, полнотекстовый поиск, гео (PostGIS) и векторы (pgvector) — часто отдельная база просто не нужна.</p>
+      <div class="schema">
+        <div class="schema-lbl">Как это работает</div>
+        <svg class="dgm" viewBox="0 0 680 186" role="img" aria-label="Две таблицы users и orders, связанные по user_id">
+          <defs><marker id="mr1" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path class="ah ah-g" d="M2 1L8 5L2 9"/></marker></defs>
+          <rect class="box" x="20" y="28" width="250" height="130" rx="9"/>
+          <text class="t" x="34" y="50">users</text>
+          <line class="wire" x1="20" y1="62" x2="270" y2="62"/>
+          <text class="s" x="34" y="84">id · name</text>
+          <text class="gs" x="34" y="106">1 · Анна</text>
+          <text class="s" x="34" y="128">2 · Борис</text>
+          <rect class="lb" x="410" y="28" width="250" height="130" rx="9"/>
+          <text class="t" x="424" y="50">orders</text>
+          <line class="wire" x1="410" y1="62" x2="660" y2="62"/>
+          <text class="s" x="424" y="84">id · user_id · sum</text>
+          <text class="s" x="424" y="106">10 · 1 · 4990</text>
+          <text class="s" x="424" y="128">11 · 1 · 1200</text>
+          <line class="pwire" x1="270" y1="100" x2="410" y2="100" marker-end="url(#mr1)"/>
+          <text class="gs" x="296" y="92">user_id → id</text>
+        </svg>
+        <p class="schema-cap"><b>Суть:</b> данные нормализованы (без дублей), связи собираются на лету через JOIN, а транзакции держат целостность.</p>
+      </div>
+      <div class="demo">
+        <div class="servers" style="grid-template-columns:1fr 1fr">
+          <div class="srv" id="rel-a"><div class="srv-name">Аккаунт A</div><div class="srv-num" id="rel-av">500</div><div class="srv-sub">баланс, ₽</div></div>
+          <div class="srv" id="rel-b"><div class="srv-name">Аккаунт B</div><div class="srv-num" id="rel-bv">300</div><div class="srv-sub">баланс, ₽</div></div>
+        </div>
+        <div class="log" id="rel-log">Перевод 100₽ идёт в транзакции: либо меняются оба баланса, либо ни один (атомарность).</div>
+        <div class="controls">
+          <button class="btn primary" onclick="relOk()">Перевести 100₽ (COMMIT)</button>
+          <button class="btn bad" onclick="relFail()">Сбой в середине (ROLLBACK)</button>
+          <button class="btn" onclick="relReset()">Сбросить</button>
+        </div>
+      </div>
+      <div class="fit">
+        <div class="fit-card good"><div class="fit-title"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>подходит</div><div class="fit-text">Транзакции и деньги, связанные данные, сложные запросы с JOIN, когда важна целостность — платежи, заказы, учётные системы</div></div>
+        <div class="fit-card bad"><div class="fit-title"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>не подходит</div><div class="fit-text">Гигантский поток записей выше возможностей одного узла, гибкая меняющаяся схема, полнотекстовый поиск или аналитика по млрд строк</div></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 02 KEY-VALUE -->
+  <section id="keyvalue">
+    <div class="sec-head"><span class="sec-num">02</span><h2>Key-Value</h2></div>
+    <hr class="divider">
+    <div class="algo">
+      <div class="algo-top">
+        <div><p class="algo-name">Key-Value</p><p class="algo-tag">Гигантская хеш-таблица: ключ → значение</p></div>
+        <span class="badge b-simple">O(1) по ключу</span>
+      </div>
+      <div class="poprow"><span class="plabel">популярные:</span><div class="pops"><span class="pop lead">Redis</span><span class="pop">DynamoDB</span><span class="pop">Memcached</span><span class="pop">Tarantool</span></div></div>
+      <div class="formula">GET key → value    // доступ за O(1), но искать по значению нельзя</div>
+      <p class="explain">Самая простая модель: ключ и произвольное значение, доступ по ключу за O(1). Никаких запросов «по содержимому» — база не знает, что внутри значения. Обычно живёт в памяти, поэтому очень быстрая. Redis умеет ещё списки, множества, счётчики, TTL и pub/sub. После смены лицензии Redis появился открытый форк Valkey (под крылом Linux Foundation). Tarantool (разработка VK) — in-memory база со встроенным application-сервером на Lua, популярна в рунете.</p>
+      <div class="schema">
+        <div class="schema-lbl">Как это работает</div>
+        <svg class="dgm" viewBox="0 0 680 176" role="img" aria-label="Ключ хешируется в бакет хеш-таблицы, значение достаётся напрямую">
+          <defs><marker id="mkv" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path class="ah ah-g" d="M2 1L8 5L2 9"/></marker></defs>
+          <rect class="box" x="20" y="66" width="150" height="44" rx="9"/>
+          <text class="t" x="95" y="86" text-anchor="middle">GET "cart:17"</text>
+          <text class="s" x="95" y="102" text-anchor="middle">ключ</text>
+          <rect class="lb" x="250" y="60" width="130" height="56" rx="10"/>
+          <text class="t" x="315" y="84" text-anchor="middle">hash(key)</text>
+          <text class="s" x="315" y="102" text-anchor="middle">→ бакет</text>
+          <line class="wire" x1="170" y1="88" x2="248" y2="88" marker-end="url(#mkv)"/>
+          <rect class="box" x="460" y="24" width="200" height="30" rx="7"/><text class="s" x="474" y="44">session:42 → {…}</text>
+          <rect class="pick" x="460" y="62" width="200" height="30" rx="7"/><text class="gs" x="474" y="82">cart:17 → [sku_1, sku_9]</text>
+          <rect class="box" x="460" y="100" width="200" height="30" rx="7"/><text class="s" x="474" y="120">rate:ip → 94</text>
+          <line class="pwire" x1="380" y1="82" x2="458" y2="77" marker-end="url(#mkv)"/>
+        </svg>
+        <p class="schema-cap"><b>Суть:</b> ключ хешируется в ячейку, значение достаётся одним прыжком. Идеально для кэша и всего, что читается по известному ключу.</p>
+      </div>
+      <div class="demo">
+        <div class="kvgrid" id="kv-grid"></div>
+        <div class="log" id="kv-log">GET по ключу — O(1). По значению не спросишь: база не заглядывает внутрь.</div>
+        <div class="controls">
+          <button class="btn primary" onclick="kvGet('session:42')">GET session:42</button>
+          <button class="btn accent" onclick="kvGet('cart:17')">GET cart:17</button>
+          <button class="btn" onclick="kvGet('user:999')">GET user:999 (нет)</button>
+          <button class="btn adv" onclick="kvSet()">SET новый ключ</button>
+          <button class="btn accent" onclick="kvGetLast()">GET новый ключ</button>
+          <button class="btn" onclick="kvReset()">Сбросить</button>
+        </div>
+      </div>
+      <div class="fit">
+        <div class="fit-card good"><div class="fit-title"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>подходит</div><div class="fit-text">Кэш, сессии, rate limiting, счётчики, лидерборды, очереди — всё, что читается по известному ключу и должно быть быстрым</div></div>
+        <div class="fit-card bad"><div class="fit-title"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>не подходит</div><div class="fit-text">Запросы по содержимому, связи между записями, аналитика — модель «только по ключу» этого не умеет</div></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 03 DOCUMENT -->
+  <section id="document">
+    <div class="sec-head"><span class="sec-num">03</span><h2>Документоориентированные</h2></div>
+    <hr class="divider">
+    <div class="algo">
+      <div class="algo-top">
+        <div><p class="algo-name">Document</p><p class="algo-tag">JSON-документы с гибкой схемой</p></div>
+        <span class="badge b-adv">гибкая схема</span>
+      </div>
+      <div class="poprow"><span class="plabel">популярные:</span><div class="pops"><span class="pop lead">MongoDB</span><span class="pop">Couchbase</span><span class="pop">CouchDB</span></div></div>
+      <div class="formula">{ _id, name, address:{ city }, tags:[…] }   // самодостаточный JSON, схема гибкая</div>
+      <p class="explain">Данные хранятся как самодостаточные JSON-документы: вложенность и массивы прямо внутри, связанное лежит рядом — без JOIN. Схема гибкая: у разных документов может быть разный набор полей, добавить поле можно без миграции. Запрос идёт по любому полю, в том числе вложенному. В облаке популярны управляемые Firestore и Amazon DocumentDB.</p>
+      <div class="schema">
+        <div class="schema-lbl">Как это работает</div>
+        <svg class="dgm" viewBox="0 0 680 176" role="img" aria-label="Коллекция из двух самодостаточных документов с вложенными полями">
+          <rect class="lb" x="20" y="20" width="130" height="40" rx="9"/><text class="t" x="85" y="45" text-anchor="middle">collection</text>
+          <rect class="new" x="200" y="20" width="210" height="136" rx="9"/>
+          <text class="s" x="216" y="44">{ name: "Анна",</text>
+          <text class="s" x="216" y="66">  address: {city: "МСК"},</text>
+          <text class="ps" x="216" y="88">  tags: ["vip"] }</text>
+          <text class="s" x="216" y="118">один документ =</text>
+          <text class="s" x="216" y="136">вся сущность целиком</text>
+          <rect class="new" x="440" y="20" width="220" height="136" rx="9"/>
+          <text class="s" x="456" y="44">{ name: "Борис",</text>
+          <text class="s" x="456" y="66">  address: {city: "КЗН"},</text>
+          <text class="ps" x="456" y="88">  loyalty: 50 }</text>
+          <text class="s" x="456" y="118">лишнее поле — ок,</text>
+          <text class="s" x="456" y="136">схема не жёсткая</text>
+        </svg>
+        <p class="schema-cap"><b>Суть:</b> каждая сущность — один документ со всем нужным внутри. Меньше JOIN, гибкая схема, но за счёт возможного дублирования данных.</p>
+      </div>
+      <div class="demo">
+        <div id="doc-list"></div>
+        <div class="log" id="doc-log">Каждый документ самодостаточен (адрес и теги внутри). Запрос — по любому полю, даже вложенному.</div>
+        <div class="controls">
+          <button class="btn primary" onclick="docFind()">find: address.city = «Москва»</button>
+          <button class="btn adv" onclick="docAddField()">Добавить поле loyalty только Анне</button>
+          <button class="btn" onclick="docReset()">Сбросить</button>
+        </div>
+      </div>
+      <div class="fit">
+        <div class="fit-card good"><div class="fit-title"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>подходит</div><div class="fit-text">Данные читаются целиком одной сущностью (карточка товара, профиль), схема меняется часто, вложенные структуры — CMS, каталоги, конфиги</div></div>
+        <div class="fit-card bad"><div class="fit-title"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>не подходит</div><div class="fit-text">Много связей и транзакций между сущностями, сложные аналитические JOIN — тут сильнее реляционка</div></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 04 WIDE-COLUMN -->
+  <section id="widecolumn">
+    <div class="sec-head"><span class="sec-num">04</span><h2>Wide-column</h2></div>
+    <hr class="divider">
+    <div class="algo">
+      <div class="algo-top">
+        <div><p class="algo-name">Wide-column (широкие столбцы)</p><p class="algo-tag">Партиционирование по ключу ради огромного потока записей</p></div>
+        <span class="badge b-sticky">запись в масштабе</span>
+      </div>
+      <div class="poprow"><span class="plabel">популярные:</span><div class="pops"><span class="pop lead">Cassandra</span><span class="pop">ScyllaDB</span><span class="pop">HBase</span></div></div>
+      <div class="formula">(partition_key, clustering_key) → columns   // узел = hash(partition_key)</div>
+      <p class="explain">Данные заранее разложены по узлам через партиционный ключ: <code>node = hash(partition_key)</code>. Это даёт линейное масштабирование записи и отсутствие единой точки отказа — можно принимать колоссальный поток вставок. Плата: модель проектируют «под запрос» заранее, произвольные JOIN и ad-hoc фильтры недоступны. Консистентность обычно настраиваемая (tunable). Google Bigtable — управляемый родственник.</p>
+      <div class="schema">
+        <div class="schema-lbl">Как это работает</div>
+        <svg class="dgm" viewBox="0 0 680 186" role="img" aria-label="Строки распределяются по трём узлам по хешу партиционного ключа">
+          <defs><marker id="mwc" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path class="ah ah-g" d="M2 1L8 5L2 9"/></marker></defs>
+          <rect class="box" x="20" y="70" width="170" height="46" rx="9"/>
+          <text class="t" x="105" y="90" text-anchor="middle">write(user_42, …)</text>
+          <text class="s" x="105" y="107" text-anchor="middle">partition_key = user_42</text>
+          <rect class="lb" x="250" y="72" width="120" height="42" rx="10"/>
+          <text class="t" x="310" y="92" text-anchor="middle">hash % N</text>
+          <text class="s" x="310" y="108" text-anchor="middle">выбор узла</text>
+          <line class="wire" x1="190" y1="93" x2="248" y2="93" marker-end="url(#mwc)"/>
+          <rect class="box" x="450" y="18" width="210" height="38" rx="8"/><text class="t" x="464" y="42">Узел 1</text>
+          <rect class="pick" x="450" y="72" width="210" height="42" rx="8"/><text class="t" x="464" y="90">Узел 2</text><text class="gs" x="540" y="90">← сюда</text><text class="s" x="464" y="107">user_42 · колонки</text>
+          <rect class="box" x="450" y="130" width="210" height="38" rx="8"/><text class="t" x="464" y="154">Узел 3</text>
+          <line class="pwire" x1="370" y1="93" x2="448" y2="93" marker-end="url(#mwc)"/>
+        </svg>
+        <p class="schema-cap"><b>Суть:</b> ключ партиции решает, на каком узле живёт строка. Запись делится между узлами → масштаб; но запросы нужно знать заранее.</p>
+      </div>
+      <div class="demo">
+        <div class="servers" style="grid-template-columns:repeat(4,1fr)">
+          <div class="srv" id="wc-n0"><div class="srv-name">Узел 1</div><div class="srv-num" id="wc-c0">0</div><div class="srv-sub">строк</div></div>
+          <div class="srv" id="wc-n1"><div class="srv-name">Узел 2</div><div class="srv-num" id="wc-c1">0</div><div class="srv-sub">строк</div></div>
+          <div class="srv" id="wc-n2"><div class="srv-name">Узел 3</div><div class="srv-num" id="wc-c2">0</div><div class="srv-sub">строк</div></div>
+          <div class="srv" id="wc-n3"><div class="srv-name">Узел 4</div><div class="srv-num" id="wc-c3">0</div><div class="srv-sub">строк</div></div>
+        </div>
+        <div class="metrics"><span>Записей: <b id="wc-total">0</b></span><span class="madv">Уникальных ключей: <b id="wc-keys">0</b></span></div>
+        <div class="log" id="wc-log">Партиционный ключ (user_id) определяет узел через hash % 4. Так поток записей делится горизонтально.</div>
+        <div class="controls">
+          <button class="btn primary" onclick="wcWrite(1)">Записать событие</button>
+          <button class="btn accent" onclick="wcWrite(20)">×20 событий</button>
+          <button class="btn" onclick="wcReset()">Сбросить</button>
+        </div>
+      </div>
+      <div class="fit">
+        <div class="fit-card good"><div class="fit-title"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>подходит</div><div class="fit-text">Огромный поток записей и известные заранее запросы — ленты событий, IoT-телеметрия, логи, история сообщений, счётчики в масштабе</div></div>
+        <div class="fit-card bad"><div class="fit-title"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>не подходит</div><div class="fit-text">Произвольные запросы и JOIN, сильная консистентность транзакций, частые изменения модели доступа</div></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 05 SEARCH -->
+  <section id="search">
+    <div class="sec-head"><span class="sec-num">05</span><h2>Поисковые движки</h2></div>
+    <hr class="divider">
+    <div class="algo">
+      <div class="algo-top">
+        <div><p class="algo-name">Search (полнотекстовый поиск)</p><p class="algo-tag">Инвертированный индекс + ранжирование по релевантности</p></div>
+        <span class="badge b-smart">полнотекстовый</span>
+      </div>
+      <div class="poprow"><span class="plabel">популярные:</span><div class="pops"><span class="pop lead">Elasticsearch</span><span class="pop">OpenSearch</span><span class="pop">Meilisearch</span></div></div>
+      <div class="formula">"red shoes" → инвертированный индекс → ранжированные документы</div>
+      <p class="explain">Текст разбивается на токены (лемматизация, стоп-слова, синонимы) и складывается в инвертированный индекс: слово → список документов, где оно встречается. Поиск = пересечение этих списков + ранжирование по релевантности (BM25). Умеет опечатки, фасеты, автодополнение, агрегации. Обычно это не основное хранилище, а поисковый слой рядом с основной БД, который наполняется асинхронно. OpenSearch — открытый форк Elasticsearch от AWS.</p>
+      <div class="schema">
+        <div class="schema-lbl">Как это работает</div>
+        <svg class="dgm" viewBox="0 0 680 176" role="img" aria-label="Документы токенизируются в инвертированный индекс слово-в-документы">
+          <defs><marker id="mse" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path class="ah ah-p" d="M2 1L8 5L2 9"/></marker></defs>
+          <rect class="box" x="20" y="30" width="150" height="116" rx="9"/>
+          <text class="t" x="34" y="52">документы</text>
+          <text class="s" x="34" y="76">#1 red shoes</text>
+          <text class="s" x="34" y="96">#2 blue shoes</text>
+          <text class="s" x="34" y="116">#3 red dress</text>
+          <rect class="lb" x="250" y="66" width="120" height="44" rx="10"/>
+          <text class="t" x="310" y="86" text-anchor="middle">analyzer</text>
+          <text class="s" x="310" y="103" text-anchor="middle">токены</text>
+          <line class="wire" x1="170" y1="88" x2="248" y2="88" marker-end="url(#mse)"/>
+          <rect class="new" x="450" y="24" width="210" height="128" rx="9"/>
+          <text class="t" x="464" y="46">инвертированный индекс</text>
+          <text class="ps" x="464" y="72">red → [1, 3]</text>
+          <text class="ps" x="464" y="94">shoes → [1, 2]</text>
+          <text class="ps" x="464" y="116">blue → [2]</text>
+          <text class="s" x="464" y="140">запрос = пересечение</text>
+          <line class="pwire" x1="370" y1="88" x2="448" y2="88" marker-end="url(#mse)"/>
+        </svg>
+        <p class="schema-cap"><b>Суть:</b> индекс перевёрнут — от слова к документам. Поэтому полнотекстовый поиск мгновенный, а результаты отсортированы по релевантности.</p>
+      </div>
+      <div class="demo">
+        <div class="iidx" id="se-idx"></div>
+        <div class="log" id="se-log">Тексты разбиты на токены → инвертированный индекс (слово → номера документов). Поиск = пересечение списков.</div>
+        <div class="controls">
+          <button class="btn primary" onclick="seQuery('red shoes')">поиск: «red shoes»</button>
+          <button class="btn accent" onclick="seQuery('running')">поиск: «running»</button>
+          <button class="btn" onclick="seQuery('blue dress')">поиск: «blue dress»</button>
+          <button class="btn" onclick="seReset()">Сбросить</button>
+        </div>
+      </div>
+      <div class="fit">
+        <div class="fit-card good"><div class="fit-title"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>подходит</div><div class="fit-text">Полнотекстовый поиск, автодополнение, фасетная фильтрация, поиск с опечатками, анализ логов — каталоги, маркетплейсы, Kibana</div></div>
+        <div class="fit-card bad"><div class="fit-title"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>не подходит</div><div class="fit-text">Как основное хранилище истины и для транзакций — индекс отстаёт (eventual consistency) и не даёт ACID</div></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 06 OLAP -->
+  <section id="olap">
+    <div class="sec-head"><span class="sec-num">06</span><h2>Аналитические (колоночные, OLAP)</h2></div>
+    <hr class="divider">
+    <div class="algo">
+      <div class="algo-top">
+        <div><p class="algo-name">OLAP · колоночные</p><p class="algo-tag">Хранят по колонкам ради агрегаций над миллиардами строк</p></div>
+        <span class="badge b-adv">аналитика</span>
+      </div>
+      <div class="poprow"><span class="plabel">популярные:</span><div class="pops"><span class="pop lead">ClickHouse</span><span class="pop">BigQuery</span><span class="pop">Snowflake</span></div></div>
+      <div class="formula">SELECT region, AVG(sum) … GROUP BY region   // читает 1 колонку, не все строки</div>
+      <p class="explain">Данные хранятся не по строкам, а по колонкам: каждая колонка лежит отдельным блоком. Для агрегатов (<code>SUM</code>, <code>AVG</code>, <code>GROUP BY</code>) читается только нужная колонка, а не вся строка → в разы меньше I/O, плюс отличное сжатие однотипных данных. Это OLAP — аналитика по миллиардам строк за секунды. Обратная сторона: точечные вставки и обновления одной записи — медленные, данные льют батчами. Ещё популярны Redshift и Druid.</p>
+      <div class="schema">
+        <div class="schema-lbl">Как это работает</div>
+        <svg class="dgm" viewBox="0 0 680 176" role="img" aria-label="Строчное хранение против колоночного: агрегат читает одну колонку">
+          <rect class="box" x="20" y="30" width="300" height="120" rx="9"/>
+          <text class="t" x="34" y="52">строчное (OLTP)</text>
+          <text class="s" x="34" y="78">[id,user,sum,region] ← строка 1</text>
+          <text class="s" x="34" y="100">[id,user,sum,region] ← строка 2</text>
+          <text class="rs" x="34" y="128">агрегат читает ВСЕ строки целиком</text>
+          <rect class="pick" x="360" y="30" width="300" height="120" rx="9"/>
+          <text class="t" x="374" y="52">колоночное (OLAP)</text>
+          <text class="s" x="374" y="78">id: [1,2,3,…]  user: […]</text>
+          <text class="gs" x="374" y="100">sum: [4990, 7990, …] ← только это</text>
+          <text class="gs" x="374" y="128">SUM(sum) читает 1 колонку</text>
+        </svg>
+        <p class="schema-cap"><b>Суть:</b> колонки лежат отдельно, поэтому агрегат трогает только нужные и хорошо жмётся. Аналитика — быстро, точечные апдейты — нет.</p>
+      </div>
+      <div class="demo">
+        <div class="table-wrap" style="box-shadow:none;margin-bottom:14px"><table class="colscan" id="ol-tbl"></table></div>
+        <div class="log" id="ol-log">Каждая колонка хранится отдельно. Для SUM(amount) читается ТОЛЬКО колонка amount — остальные не трогаются.</div>
+        <div class="controls">
+          <button class="btn primary" onclick="olScan('amount')">SELECT SUM(amount)</button>
+          <button class="btn accent" onclick="olScan('region')">GROUP BY region</button>
+          <button class="btn" onclick="olReset()">Сбросить</button>
+        </div>
+      </div>
+      <div class="fit">
+        <div class="fit-card good"><div class="fit-title"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>подходит</div><div class="fit-text">Аналитика и отчёты, агрегации по огромным объёмам, дашборды, хранилища данных (DWH), продуктовая аналитика по событиям</div></div>
+        <div class="fit-card bad"><div class="fit-title"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>не подходит</div><div class="fit-text">Оперативная работа приложения (OLTP): частые точечные вставки/апдейты одной строки и транзакции</div></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 07 TIME-SERIES -->
+  <section id="timeseries">
+    <div class="sec-head"><span class="sec-num">07</span><h2>Time-series (временные ряды)</h2></div>
+    <hr class="divider">
+    <div class="algo">
+      <div class="algo-top">
+        <div><p class="algo-name">Time-series</p><p class="algo-tag">Точки во времени, append-only, окна и downsampling</p></div>
+        <span class="badge b-simple">временные ряды</span>
+      </div>
+      <div class="poprow"><span class="plabel">популярные:</span><div class="pops"><span class="pop lead">Prometheus</span><span class="pop">InfluxDB</span><span class="pop">TimescaleDB</span></div></div>
+      <div class="formula">(metric, timestamp) → value   // только append; запросы по временным окнам</div>
+      <p class="explain">Оптимизированы под данные, которые приходят потоком по времени и почти никогда не меняются задним числом. Запись — только в конец (append-only), время — первичная ось. Умеют агрегацию по окнам, downsampling (старые данные сворачивают в средние по интервалам) и retention (автоудаление старого). TimescaleDB — расширение над PostgreSQL, так что совмещается с обычным SQL; Prometheus — стандарт де-факто для метрик инфраструктуры.</p>
+      <div class="schema">
+        <div class="schema-lbl">Как это работает</div>
+        <svg class="dgm" viewBox="0 0 680 176" role="img" aria-label="Точки идут по оси времени и сворачиваются в окна при downsampling">
+          <line class="wire" x1="30" y1="140" x2="650" y2="140"/>
+          <text class="s" x="586" y="130">время →</text>
+          <circle cx="70" cy="110" r="4" fill="var(--adv)"/>
+          <circle cx="120" cy="90" r="4" fill="var(--adv)"/>
+          <circle cx="170" cy="118" r="4" fill="var(--adv)"/>
+          <circle cx="220" cy="72" r="4" fill="var(--adv)"/>
+          <circle cx="270" cy="100" r="4" fill="var(--adv)"/>
+          <circle cx="320" cy="84" r="4" fill="var(--adv)"/>
+          <text class="ps" x="60" y="164">сырые точки (высокая частота)</text>
+          <rect class="pick" x="410" y="62" width="66" height="78" rx="7"/>
+          <rect class="pick" x="486" y="82" width="66" height="58" rx="7"/>
+          <rect class="pick" x="562" y="52" width="66" height="88" rx="7"/>
+          <text class="gs" x="430" y="164">окна (downsample: среднее)</text>
+        </svg>
+        <p class="schema-cap"><b>Суть:</b> данные пишутся в конец по времени; старое сворачивается в агрегаты по окнам, чтобы хранить историю компактно.</p>
+      </div>
+      <div class="demo">
+        <svg class="spark" id="ts-spark" viewBox="0 0 660 140" preserveAspectRatio="none"></svg>
+        <div class="metrics"><span>Точек: <b id="ts-n">0</b></span><span class="madv">Окон после downsample: <b id="ts-w">—</b></span></div>
+        <div class="log" id="ts-log">Точки (timestamp → значение) пишутся только в конец. Аналитика — по временным окнам.</div>
+        <div class="controls">
+          <button class="btn primary" onclick="tsAdd(10)">Записать 10 точек</button>
+          <button class="btn accent" onclick="tsAdd(50)">×50 точек</button>
+          <button class="btn adv" onclick="tsDown()">Downsample (окна по 10)</button>
+          <button class="btn" onclick="tsReset()">Сбросить</button>
+        </div>
+      </div>
+      <div class="fit">
+        <div class="fit-card good"><div class="fit-title"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>подходит</div><div class="fit-text">Метрики и мониторинг, IoT-датчики, котировки, телеметрия — всё, что идёт потоком во времени и анализируется по интервалам</div></div>
+        <div class="fit-card bad"><div class="fit-title"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>не подходит</div><div class="fit-text">Данные без временной оси, частые правки прошлых записей, сложные связи между сущностями</div></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 08 GRAPH -->
+  <section id="graph">
+    <div class="sec-head"><span class="sec-num">08</span><h2>Графовые</h2></div>
+    <hr class="divider">
+    <div class="algo">
+      <div class="algo-top">
+        <div><p class="algo-name">Graph</p><p class="algo-tag">Вершины и рёбра, быстрый обход связей</p></div>
+        <span class="badge b-sticky">связи</span>
+      </div>
+      <div class="poprow"><span class="plabel">популярные:</span><div class="pops"><span class="pop lead">Neo4j</span><span class="pop">Amazon Neptune</span><span class="pop">ArangoDB</span></div></div>
+      <div class="formula">(:User)-[:FRIEND]->(:User)   // обход рёбер вместо рекурсивных JOIN</div>
+      <p class="explain">Сущности — это вершины, а связи между ними — рёбра первого класса (с направлением и свойствами). Обход связей идёт по прямым ссылкам за константное время на шаг, поэтому запросы вроде «друзья друзей» или «путь между A и B» дёшевы. В реляционной БД то же самое — тяжёлые рекурсивные JOIN, которые взрываются с глубиной. Запросы пишут на Cypher или Gremlin.</p>
+      <div class="schema">
+        <div class="schema-lbl">Как это работает — кликните на человека</div>
+        <svg class="dgm" id="gph-svg" viewBox="0 0 660 240" role="img" aria-label="Социальный граф: клик по вершине подсвечивает друзей, кнопка — друзей друзей"></svg>
+        <p class="schema-cap"><b>Суть:</b> связь — это прямая ссылка между вершинами. Обход в глубину дешёвый, тогда как в SQL каждый уровень связей — отдельный JOIN.</p>
+      </div>
+      <div class="demo">
+        <div class="log" id="gph-log">Кликните на человека — подсветятся его друзья (1 хоп). Кнопкой — друзья друзей (2 хопа).</div>
+        <div class="controls">
+          <button class="btn accent" onclick="gphDepth2()">Друзья друзей (2 хопа)</button>
+          <button class="btn" onclick="gphReset()">Сбросить</button>
+        </div>
+      </div>
+      <div class="fit">
+        <div class="fit-card good"><div class="fit-title"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>подходит</div><div class="fit-text">Данные — это сеть связей: соцсети, рекомендации, графы знаний, антифрод (поиск колец), маршруты, зависимости между сущностями</div></div>
+        <div class="fit-card bad"><div class="fit-title"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>не подходит</div><div class="fit-text">Простые табличные данные без глубоких связей, тяжёлая аналитика-агрегация — там граф избыточен</div></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 09 BLOB -->
+  <section id="blob">
+    <div class="sec-head"><span class="sec-num">09</span><h2>Blob / Object storage</h2></div>
+    <hr class="divider">
+    <div class="algo">
+      <div class="algo-top">
+        <div><p class="algo-name">Object storage</p><p class="algo-tag">Большие бинарные объекты: файлы, картинки, видео, бэкапы</p></div>
+        <span class="badge b-smart">файлы / объекты</span>
+      </div>
+      <div class="poprow"><span class="plabel">популярные:</span><div class="pops"><span class="pop lead">Amazon S3</span><span class="pop">Google Cloud Storage</span><span class="pop">MinIO</span></div></div>
+      <div class="formula">PUT /bucket/key (bytes) → URL   // байты в хранилище, метаданные в БД</div>
+      <p class="explain">Строго говоря, это не база для запросов, а хранилище больших бинарей: объект (файл) кладётся под ключом и достаётся по нему или по URL. Дёшево, практически бесконечно масштабируется, отдаётся через CDN. Классический паттерн: сами байты (аватар, PDF, видео) — в объектном хранилище, а метаданные (имя, размер, ссылка) — в обычной БД. Складывать файлы прямо в реляционную БД — антипаттерн. Azure Blob Storage — аналог у Microsoft, MinIO — self-hosted с S3-совместимым API.</p>
+      <div class="schema">
+        <div class="schema-lbl">Как это работает</div>
+        <svg class="dgm" viewBox="0 0 680 176" role="img" aria-label="Байты идут в объектное хранилище, метаданные и ссылка в базу, отдача через CDN">
+          <defs><marker id="mbl" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path class="ah ah-g" d="M2 1L8 5L2 9"/></marker></defs>
+          <rect class="box" x="20" y="66" width="120" height="44" rx="9"/><text class="t" x="80" y="92" text-anchor="middle">upload</text>
+          <rect class="lb" x="230" y="24" width="180" height="44" rx="9"/><text class="t" x="320" y="43" text-anchor="middle">БД</text><text class="s" x="320" y="60" text-anchor="middle">имя, размер, URL</text>
+          <rect class="pick" x="230" y="108" width="180" height="44" rx="9"/><text class="t" x="320" y="127" text-anchor="middle">Object storage</text><text class="gs" x="320" y="144" text-anchor="middle">сами байты</text>
+          <line class="wire" x1="140" y1="80" x2="228" y2="52" marker-end="url(#mbl)"/>
+          <line class="pwire" x1="140" y1="96" x2="228" y2="124" marker-end="url(#mbl)"/>
+          <rect class="box" x="490" y="66" width="170" height="44" rx="9"/><text class="t" x="575" y="86" text-anchor="middle">CDN → клиент</text><text class="s" x="575" y="102" text-anchor="middle">отдача по URL</text>
+          <line class="pwire" x1="410" y1="126" x2="488" y2="96" marker-end="url(#mbl)"/>
+        </svg>
+        <p class="schema-cap"><b>Суть:</b> тяжёлые байты — в дешёвом объектном хранилище, а лёгкие метаданные и ссылка — в БД. Раздача идёт через CDN, минуя приложение.</p>
+      </div>
+      <div class="demo">
+        <div class="kvgrid" id="blob-list"></div>
+        <div class="log" id="blob-log">Файл (байты) кладётся под ключом; в БД остаются лишь метаданные + URL. Отдаётся через CDN.</div>
+        <div class="controls">
+          <button class="btn primary" onclick="blobUp()">Загрузить файл</button>
+          <button class="btn accent" onclick="blobGet()">GET по URL (последний)</button>
+          <button class="btn" onclick="blobReset()">Сбросить</button>
+        </div>
+      </div>
+      <div class="fit">
+        <div class="fit-card good"><div class="fit-title"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>подходит</div><div class="fit-text">Картинки, видео, документы, бэкапы, статика сайта, датасеты, архивы логов — всё крупное и бинарное</div></div>
+        <div class="fit-card bad"><div class="fit-title"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>не подходит</div><div class="fit-text">Запросы по содержимому, частые мелкие изменения, транзакции — это не про объектное хранилище</div></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 10 GEO -->
+  <section id="geo">
+    <div class="sec-head"><span class="sec-num">10</span><h2>Геопространственные</h2></div>
+    <hr class="divider">
+    <div class="algo">
+      <div class="algo-top">
+        <div><p class="algo-name">Geospatial</p><p class="algo-tag">Координаты и запросы «рядом», «внутри области»</p></div>
+        <span class="badge b-simple">гео</span>
+      </div>
+      <div class="poprow"><span class="plabel">популярные:</span><div class="pops"><span class="pop lead">PostGIS</span><span class="pop">MongoDB Geo</span><span class="pop">Redis Geo</span></div></div>
+      <div class="formula">WHERE ST_DWithin(point, :loc, 5km)   // пространственный индекс (R-tree / geohash)</div>
+      <p class="explain">Специализация под координаты: точки, линии, полигоны и запросы «что в радиусе N», «что внутри полигона», «ближайшие K». Ключ — пространственный индекс (R-tree, geohash, S2), который сразу отсекает далёкие объекты, не перебирая всю базу. Чаще это не отдельная база, а расширение: PostGIS для PostgreSQL — золотой стандарт; гео-возможности есть и в MongoDB, Redis, Elasticsearch.</p>
+      <div class="schema">
+        <div class="schema-lbl">Как это работает — кликните точку</div>
+        <svg class="dgm" id="geo-svg" viewBox="0 0 660 240" role="img" aria-label="Точки на карте; клик выбирает центр и подсвечивает объекты в радиусе"></svg>
+        <p class="schema-cap"><b>Суть:</b> пространственный индекс делит карту на ячейки, поэтому запрос «найди рядом» проверяет лишь близкие объекты, а не всю базу.</p>
+      </div>
+      <div class="demo">
+        <div class="log" id="geo-log">Кликните точку — она станет центром запроса «найди в радиусе». Зелёные — попали в радиус, индекс отсёк далёкие.</div>
+        <div class="controls">
+          <button class="btn" onclick="geoReset()">Сбросить</button>
+        </div>
+      </div>
+      <div class="fit">
+        <div class="fit-card good"><div class="fit-title"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>подходит</div><div class="fit-text">Карты и геосервисы: «рестораны рядом», доставка и такси, геозоны, поиск ближайшего, аналитика по территориям</div></div>
+        <div class="fit-card bad"><div class="fit-title"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>не подходит</div><div class="fit-text">Данные без географии — отдельная гео-БД не нужна, обычно хватает расширения к основной</div></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- COMPARE -->
+  <section id="compare">
+    <div class="sec-head"><span class="sec-num">11</span><h2>Сравнение</h2></div>
+    <hr class="divider">
+    <p class="sec-intro">Десять типов одним взглядом: модель данных, характерный паттерн запросов, примеры движков и где применять.</p>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Тип</th><th>Модель</th><th>Паттерн запросов</th><th>Примеры</th><th>Когда</th></tr></thead>
+        <tbody>
+          <tr><td>Реляционные</td><td>таблицы, строки</td><td>JOIN, транзакции ACID</td><td>PostgreSQL, MySQL</td><td>связи и деньги, целостность</td></tr>
+          <tr><td>Key-Value</td><td>ключ → значение</td><td>GET/SET по ключу, O(1)</td><td>Redis, DynamoDB</td><td>кэш, сессии, счётчики</td></tr>
+          <tr><td>Документные</td><td>JSON-документы</td><td>по полям, в т.ч. вложенным</td><td>MongoDB, Couchbase</td><td>сущность целиком, гибкая схема</td></tr>
+          <tr><td>Wide-column</td><td>партиции по ключу</td><td>запросы «под ключ», масштаб записи</td><td>Cassandra, ScyllaDB</td><td>поток событий, логи, IoT</td></tr>
+          <tr><td>Поисковые</td><td>инвертированный индекс</td><td>полнотекст + релевантность</td><td>Elasticsearch, OpenSearch</td><td>поиск, автодополнение, логи</td></tr>
+          <tr><td>Аналитические</td><td>колоночное хранение</td><td>агрегации, GROUP BY</td><td>ClickHouse, BigQuery</td><td>аналитика по млрд строк</td></tr>
+          <tr><td>Time-series</td><td>точки во времени</td><td>окна, downsampling</td><td>Prometheus, InfluxDB</td><td>метрики, телеметрия</td></tr>
+          <tr><td>Графовые</td><td>вершины и рёбра</td><td>обход связей</td><td>Neo4j, Neptune</td><td>соцсети, рекомендации, антифрод</td></tr>
+          <tr><td>Blob storage</td><td>объект под ключом</td><td>PUT/GET по ключу/URL</td><td>S3, GCS, MinIO</td><td>файлы, видео, бэкапы</td></tr>
+          <tr><td>Гео</td><td>координаты, полигоны</td><td>«рядом», «внутри»</td><td>PostGIS, Mongo Geo</td><td>карты, доставка, геозоны</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- CHOOSE -->
+  <section id="choose">
+    <div class="sec-head"><span class="sec-num">12</span><h2>Как выбирать на интервью</h2></div>
+    <hr class="divider">
+    <p class="sec-intro">Сначала вопрос про модель данных и паттерн доступа — что храним и как читаем. Дальше выбор почти однозначен.</p>
+    <div class="decide">
+      <div class="d-row"><div class="d-cond">Связанные данные + <b>транзакции</b> (деньги, заказы)</div><span class="d-arrow">→</span><span class="d-pick">Реляционные</span></div>
+      <div class="d-row"><div class="d-cond">Читаем по ключу, нужна <b>скорость</b> (кэш, сессии)</div><span class="d-arrow">→</span><span class="d-pick">Key-Value</span></div>
+      <div class="d-row"><div class="d-cond">Сущность целиком, <b>гибкая</b> вложенная структура</div><span class="d-arrow">→</span><span class="d-pick">Документные</span></div>
+      <div class="d-row"><div class="d-cond">Колоссальный <b>поток записей</b>, запросы известны заранее</div><span class="d-arrow">→</span><span class="d-pick">Wide-column</span></div>
+      <div class="d-row"><div class="d-cond"><b>Полнотекстовый</b> поиск, автодополнение, фасеты</div><span class="d-arrow">→</span><span class="d-pick">Поисковые</span></div>
+      <div class="d-row"><div class="d-cond"><b>Аналитика</b> и агрегаты по миллиардам строк</div><span class="d-arrow">→</span><span class="d-pick">Аналитические</span></div>
+      <div class="d-row"><div class="d-cond"><b>Метрики</b> во времени, мониторинг, телеметрия</div><span class="d-arrow">→</span><span class="d-pick">Time-series</span></div>
+      <div class="d-row"><div class="d-cond">Данные — это <b>сеть связей</b>: обходы, рекомендации</div><span class="d-arrow">→</span><span class="d-pick">Графовые</span></div>
+      <div class="d-row"><div class="d-cond"><b>Файлы</b>: картинки, видео, бэкапы</div><span class="d-arrow">→</span><span class="d-pick">Blob storage</span></div>
+      <div class="d-row"><div class="d-cond"><b>Гео</b>-запросы: рядом, внутри области</div><span class="d-arrow">→</span><span class="d-pick">Гео</span></div>
+    </div>
+    <div class="callout">
+      <p><strong>Начинай с PostgreSQL, усложняй по необходимости.</strong> Он умеет JSONB (документы), PostGIS (гео), полнотекстовый поиск и pgvector (векторы) — на старте отдельные базы часто не нужны. Специализированное хранилище берут, когда упираются в конкретный предел: масштаб записи → Cassandra, поиск → Elasticsearch, аналитика → ClickHouse, файлы → S3.</p>
+      <p><strong>Главный принцип — polyglot persistence.</strong> Зрелая система комбинирует несколько баз, каждая под свой паттерн. На интервью сильный ход — не называть одну «серебряную пулю», а показать: вот основное хранилище, вот кэш, вот поиск, вот аналитика — и объяснить, почему для каждого куска данных выбран именно этот тип.</p>
+    </div>
+  <!-- OLTP vs OLAP -->
+  <section id="oltp-olap">
+    <div class="sec-head"><span class="sec-num">13</span><h2>OLTP vs OLAP</h2></div>
+    <hr class="divider">
+    <p class="sec-intro">Две аббревиатуры, которые всплывали по всему гайду — это два фундаментально разных режима работы с данными. <b>OLTP — Online Transaction Processing</b> (онлайн-обработка транзакций): оперативная работа приложения — создать заказ, обновить баланс, прочитать профиль. Много мелких быстрых запросов, каждый трогает несколько строк, важны транзакции и целостность. <b>OLAP — Online Analytical Processing</b> (онлайн-аналитическая обработка): отчёты и аналитика — «выручка по регионам за год». Мало запросов, но каждый сканирует миллионы строк и агрегирует.</p>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th></th><th>OLTP</th><th>OLAP</th></tr></thead>
+        <tbody>
+          <tr><td>Расшифровка</td><td>Online Transaction Processing</td><td>Online Analytical Processing</td></tr>
+          <tr><td>Для чего</td><td>оперативная работа приложения: заказы, платежи, профили</td><td>аналитика и отчёты: агрегаты, дашборды, DWH</td></tr>
+          <tr><td>Запросы</td><td>тысячи мелких в секунду, по нескольким строкам</td><td>редкие тяжёлые, сканируют миллионы строк</td></tr>
+          <tr><td>Операции</td><td>INSERT / UPDATE / точечный SELECT</td><td>SELECT + SUM / AVG / GROUP BY, запись батчами</td></tr>
+          <tr><td>Хранение</td><td>строчное — строка лежит целиком</td><td>колоночное — колонки лежат отдельно</td></tr>
+          <tr><td>Критично</td><td>латентность и транзакции (ACID)</td><td>пропускная способность сканирования</td></tr>
+          <tr><td>Примеры БД</td><td><span class="yes">PostgreSQL, MySQL, Oracle</span></td><td><span class="yes">ClickHouse, BigQuery, Snowflake</span></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="callout">
+      <p><strong>Почему их не смешивают в одной базе:</strong> тяжёлый аналитический запрос на боевой OLTP-базе съедает ресурсы и тормозит пользовательские транзакции. Поэтому классическая схема: приложение работает с OLTP (PostgreSQL), а данные асинхронно перетекают в OLAP (ClickHouse) — через ETL, CDC (Debezium) или репликацию — и вся аналитика гоняется там, не трогая прод. На интервью фраза «отчёты уводим в отдельное аналитическое хранилище, чтобы не грузить транзакционную базу» — почти всегда ожидаемый ответ.</p>
+    </div>
+  </section>
+
+</main>
+
+<footer>
+  <div class="wrap foot">
+    <div>Интерактивный конспект по типам баз данных · системный дизайн</div>
+    <a class="totop" href="#top" onclick="window.scrollTo({top:0});return false;">↑ наверх</a>
+  </div>
+</footer>
+
+<script>
+/* ---------- theme ---------- */
+(function(){
+  var root=document.documentElement, key="db-theme";
+  var saved=null; try{saved=localStorage.getItem(key);}catch(e){}
+  if(!saved){saved=matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";}
+  root.setAttribute("data-theme",saved);
+  document.getElementById("themeBtn").addEventListener("click",function(){
+    var next=root.getAttribute("data-theme")==="dark"?"light":"dark";
+    root.setAttribute("data-theme",next);
+    try{localStorage.setItem(key,next);}catch(e){}
+  });
+})();
+
+/* ---------- hero traffic dots ---------- */
+(function(){
+  if(matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  var g=document.getElementById("traffic");
+  var ns="http://www.w3.org/2000/svg";
+  function dot(path,dur,begin){
+    var c=document.createElementNS(ns,"circle");
+    c.setAttribute("r","4.5");c.setAttribute("class","s-dot");
+    var m=document.createElementNS(ns,"animateMotion");
+    m.setAttribute("dur",dur);m.setAttribute("begin",begin);
+    m.setAttribute("repeatCount","indefinite");m.setAttribute("path",path);
+    c.appendChild(m);g.appendChild(c);
+  }
+  dot("M192,125 L352,125","0.9s","0s");
+  dot("M192,125 L352,125","0.9s","0.45s");
+  dot("M468,125 L596,33","1.0s","0s");
+  dot("M468,125 L596,79","1.0s","0.2s");
+  dot("M468,125 L596,125","1.0s","0.4s");
+  dot("M468,125 L596,171","1.0s","0.6s");
+  dot("M468,125 L596,217","1.0s","0.8s");
+})();
+
+/* ---------- shared log helper ---------- */
+function pushLog(id,html,arr){
+  arr.push(html); if(arr.length>3) arr.shift();
+  document.getElementById(id).innerHTML=arr.join("<br>");
+}
+
+/* ================= RELATIONAL ================= */
+var rel={a:500,b:300,log:[]};
+function relRender(){document.getElementById("rel-av").textContent=rel.a;document.getElementById("rel-bv").textContent=rel.b;}
+function relFlash(id,cls){var e=document.getElementById(id);e.classList.add(cls);setTimeout(function(){e.classList.remove(cls);},450);}
+function relOk(){
+  if(rel.a<100){pushLog("rel-log",'<span class="r">Недостаточно средств на A</span>',rel.log);return;}
+  rel.a-=100;rel.b+=100;relRender();relFlash("rel-a","hit");relFlash("rel-b","hit");
+  pushLog("rel-log",'BEGIN → A−100 → B+100 → <span class="g">COMMIT</span>. Оба баланса согласованы.',rel.log);
+}
+function relFail(){
+  pushLog("rel-log",'BEGIN → A−100 → <span class="r">сбой!</span> → <span class="b">ROLLBACK</span> — балансы не тронуты ('+rel.a+' / '+rel.b+')',rel.log);
+  relFlash("rel-a","busy");relFlash("rel-b","busy");
+}
+function relReset(){rel={a:500,b:300,log:[]};relRender();document.getElementById("rel-log").textContent="Перевод 100₽ идёт в транзакции: либо меняются оба баланса, либо ни один (атомарность).";}
+
+/* ================= KEY-VALUE ================= */
+var kvStore,kvLog,kvN,kvLast;
+function kvRender(){
+  var h="";for(var i=0;i<kvStore.length;i++){h+='<div class="kvrow" id="kv-r'+i+'"><div class="kk">'+kvStore[i][0]+'</div><div class="vv">'+kvStore[i][1]+'</div></div>';}
+  document.getElementById("kv-grid").innerHTML=h;
+}
+function kvInit(){kvStore=[["session:42","{uid:7, exp:1712}"],["cart:17","[sku_1, sku_9]"],["rate:ip:1.2","94"]];kvLog=[];kvN=0;kvLast=null;kvRender();}
+function kvGet(key){
+  var idx=-1;for(var i=0;i<kvStore.length;i++)if(kvStore[i][0]===key)idx=i;
+  kvRender();
+  if(idx>=0){document.getElementById("kv-r"+idx).classList.add("hit");pushLog("kv-log",'GET '+key+' → <span class="g">'+kvStore[idx][1]+'</span> — O(1)',kvLog);}
+  else{pushLog("kv-log",'GET '+key+' → <span class="r">(nil)</span> — ключа нет',kvLog);}
+}
+function kvSet(){kvN++;var k="tmp:"+(100+kvN);kvStore.push([k,"value_"+kvN]);kvLast=k;kvRender();pushLog("kv-log",'SET '+k+' → value_'+kvN+' <span class="b">(записано за O(1))</span>',kvLog);}
+function kvGetLast(){
+  if(!kvLast){pushLog("kv-log",'<span class="r">Сначала нажмите «SET новый ключ»</span>',kvLog);return;}
+  kvGet(kvLast);
+}
+function kvReset(){kvInit();document.getElementById("kv-log").textContent="GET по ключу — O(1). По значению не спросишь: база не заглядывает внутрь.";}
+
+/* ================= DOCUMENT ================= */
+var docData,docLog;
+function docJson(d){
+  var extra=(d.loyalty!==undefined)?(',\n  <span class="kk">"loyalty"</span>: <span class="nn">'+d.loyalty+'</span>'):'';
+  var tg=d.tags.map(function(t){return '<span class="ss">"'+t+'"</span>';}).join(", ");
+  return '{ <span class="kk">"name"</span>: <span class="ss">"'+d.name+'"</span>,\n  <span class="kk">"address"</span>: { <span class="kk">"city"</span>: <span class="ss">"'+d.city+'"</span> },\n  <span class="kk">"tags"</span>: ['+tg+']'+extra+' }';
+}
+function docRender(){
+  var h="";for(var i=0;i<docData.length;i++){h+='<div class="codeblock" id="doc-d'+i+'">'+docJson(docData[i])+'</div>';}
+  document.getElementById("doc-list").innerHTML=h;
+}
+function docInit(){docData=[{name:"Анна",city:"Москва",tags:["vip"]},{name:"Борис",city:"Казань",tags:[]},{name:"Вера",city:"Москва",tags:["new"]}];docLog=[];docRender();}
+function docFind(){
+  docRender();var c=0;
+  for(var i=0;i<docData.length;i++){if(docData[i].city==="Москва"){document.getElementById("doc-d"+i).style.outline="2px solid var(--good)";c++;}}
+  pushLog("doc-log",'find({"address.city":"Москва"}) → <span class="g">'+c+' документа</span> — запрос по вложенному полю',docLog);
+}
+function docAddField(){docData[0].loyalty=100;docRender();pushLog("doc-log",'Анне добавили поле loyalty — <span class="b">без миграции схемы</span>. У остальных его просто нет.',docLog);}
+function docReset(){docInit();document.getElementById("doc-log").textContent="Каждый документ самодостаточен (адрес и теги внутри). Запрос — по любому полю, даже вложенному.";}
+
+/* ================= WIDE-COLUMN ================= */
+var wc={c:[0,0,0,0],total:0,keys:{},log:[]};
+function wcHash(s){var h=0;for(var i=0;i<s.length;i++)h=(h*31+s.charCodeAt(i))>>>0;return h;}
+function wcRender(){for(var i=0;i<4;i++)document.getElementById("wc-c"+i).textContent=wc.c[i];document.getElementById("wc-total").textContent=wc.total;document.getElementById("wc-keys").textContent=Object.keys(wc.keys).length;}
+function wcWrite(n){
+  var last=0;
+  for(var k=0;k<n;k++){var uid="user_"+Math.floor(Math.random()*40);var node=wcHash(uid)%4;wc.c[node]++;wc.total++;wc.keys[uid]=1;last=node;
+    var e=document.getElementById("wc-n"+node);e.classList.add("hit");(function(el){setTimeout(function(){el.classList.remove("hit");},280);})(e);}
+  wcRender();
+  pushLog("wc-log",(n===1?('write(user) → hash → <span class="g">Узел '+(last+1)+'</span>'):('Записано '+n+' событий → hash(user_id) раскидал по 4 узлам')),wc.log);
+}
+function wcReset(){wc={c:[0,0,0,0],total:0,keys:{},log:[]};wcRender();document.getElementById("wc-log").textContent="Партиционный ключ (user_id) определяет узел через hash % 4. Так поток записей делится горизонтально.";}
+
+/* ================= SEARCH ================= */
+var seDocs=["red running shoes","blue canvas shoes","red summer dress"];
+var seIdx={},seLog=[];
+(function(){
+  for(var d=0;d<seDocs.length;d++){
+    var toks=seDocs[d].split(" ");
+    for(var t=0;t<toks.length;t++){var w=toks[t];if(!seIdx[w])seIdx[w]=[];if(seIdx[w].indexOf(d+1)<0)seIdx[w].push(d+1);}
+  }
+})();
+function seRender(hl){
+  hl=hl||[];
+  var h='<div class="iirow"><div class="term" style="color:var(--ink-3)">токен</div><div class="post">документы</div></div>';
+  var words=Object.keys(seIdx);
+  for(var i=0;i<words.length;i++){
+    var w=words[i],m=hl.indexOf(w)>=0;
+    h+='<div class="iirow'+(m?" match":"")+'"><div class="term">'+w+'</div><div class="post">→ ['+seIdx[w].join(", ")+']</div></div>';
+  }
+  document.getElementById("se-idx").innerHTML=h;
+}
+function seQuery(q){
+  var toks=q.split(" "),lists=[],miss=[];
+  for(var i=0;i<toks.length;i++){if(seIdx[toks[i]])lists.push(seIdx[toks[i]]);else miss.push(toks[i]);}
+  seRender(toks);
+  if(!lists.length){pushLog("se-log",'«'+q+'» → <span class="r">токенов нет в индексе</span>',seLog);return;}
+  var res=lists[0].slice();
+  for(var j=1;j<lists.length;j++){res=res.filter(function(x){return lists[j].indexOf(x)>=0;});}
+  var docs=res.map(function(n){return "#"+n+" («"+seDocs[n-1]+"»)";}).join(", ");
+  pushLog("se-log",'«'+q+'» → пересечение списков → <span class="p">'+(res.length?docs:"пусто")+'</span>'+(miss.length?' <span class="r">(нет: '+miss.join(", ")+')</span>':''),seLog);
+}
+function seReset(){seLog=[];seRender();document.getElementById("se-log").textContent="Тексты разбиты на токены → инвертированный индекс (слово → номера документов). Поиск = пересечение списков.";}
+
+/* ================= OLAP ================= */
+var olRows=[[1,"Анна",4990,"MSK"],[2,"Борис",7990,"KZN"],[3,"Вера",1200,"MSK"],[4,"Глеб",3500,"SPB"]];
+var olCols=["id","user","amount","region"],olLog=[];
+function olRender(scanCol){
+  var h="<thead><tr>";
+  for(var c=0;c<olCols.length;c++){var cls=scanCol?(olCols[c]===scanCol?"scan":"dim"):"";h+='<th class="'+cls+'">'+olCols[c]+'</th>';}
+  h+="</tr></thead><tbody>";
+  for(var r=0;r<olRows.length;r++){h+="<tr>";
+    for(var c2=0;c2<olCols.length;c2++){var cls2=scanCol?(olCols[c2]===scanCol?"scan":"dim"):"";h+='<td class="'+cls2+'">'+olRows[r][c2]+'</td>';}
+    h+="</tr>";}
+  h+="</tbody>";
+  document.getElementById("ol-tbl").innerHTML=h;
+}
+function olScan(col){
+  olRender(col);
+  if(col==="amount"){var s=0;for(var i=0;i<olRows.length;i++)s+=olRows[i][2];
+    pushLog("ol-log",'SUM(amount) = <span class="g">'+s+'</span> — прочитана <span class="g">только колонка amount</span>, остальные не тронуты',olLog);}
+  else{var g={};for(var j=0;j<olRows.length;j++){var k=olRows[j][3];g[k]=(g[k]||0)+1;}
+    var out=Object.keys(g).map(function(k){return k+": "+g[k];}).join(", ");
+    pushLog("ol-log",'GROUP BY region → <span class="g">'+out+'</span> — читалась только колонка region',olLog);}
+}
+function olReset(){olLog=[];olRender();document.getElementById("ol-log").textContent="Каждая колонка хранится отдельно. Для SUM(amount) читается ТОЛЬКО колонка amount — остальные не трогаются.";}
+
+/* ================= TIME-SERIES ================= */
+var ts={pts:[],wins:null,log:[]};
+function tsRender(){
+  var svg=document.getElementById("ts-spark");
+  var W=660,H=140,pad=10;
+  var h='<line class="axis" x1="'+pad+'" y1="'+(H-pad)+'" x2="'+(W-pad)+'" y2="'+(H-pad)+'"/>';
+  var n=ts.pts.length;
+  if(n>1){
+    var step=(W-2*pad)/Math.max(n-1,1);
+    if(ts.wins){
+      var wn=ts.wins.length,ww=(W-2*pad)/wn;
+      for(var w=0;w<wn;w++){var vh=(ts.wins[w]/100)*(H-2*pad);
+        h+='<rect class="win" x="'+(pad+w*ww+2)+'" y="'+(H-pad-vh)+'" width="'+(ww-4)+'" height="'+vh+'" rx="4"/>';}
+    } else {
+      var d="";
+      for(var i=0;i<n;i++){var x=pad+i*step,y=H-pad-(ts.pts[i]/100)*(H-2*pad);d+=(i?"L":"M")+x.toFixed(1)+" "+y.toFixed(1)+" ";}
+      h+='<path class="sline" d="'+d+'"/>';
+    }
+  }
+  svg.innerHTML=h;
+  document.getElementById("ts-n").textContent=ts.pts.length;
+  document.getElementById("ts-w").textContent=ts.wins?ts.wins.length:"—";
+}
+function tsAdd(n){
+  ts.wins=null;
+  var base=ts.pts.length?ts.pts[ts.pts.length-1]:50;
+  for(var i=0;i<n;i++){base=Math.max(8,Math.min(95,base+(Math.random()*22-11)));ts.pts.push(Math.round(base));}
+  tsRender();
+  pushLog("ts-log",'+'+n+' точек — запись только в конец (append-only), сейчас '+ts.pts.length,ts.log);
+}
+function tsDown(){
+  if(ts.pts.length<10){pushLog("ts-log",'<span class="r">Мало точек — запишите хотя бы 10</span>',ts.log);return;}
+  var wins=[];
+  for(var i=0;i<ts.pts.length;i+=10){
+    var chunk=ts.pts.slice(i,i+10),s=0;
+    for(var j=0;j<chunk.length;j++)s+=chunk[j];
+    wins.push(Math.round(s/chunk.length));
+  }
+  ts.wins=wins;tsRender();
+  pushLog("ts-log",'Downsample: '+ts.pts.length+' точек → <span class="p">'+wins.length+' окон</span> (среднее по 10). Старые сырые точки можно удалить (retention).',ts.log);
+}
+function tsReset(){ts={pts:[],wins:null,log:[]};tsRender();document.getElementById("ts-log").textContent="Точки (timestamp → значение) пишутся только в конец. Аналитика — по временным окнам.";}
+
+/* ================= GRAPH ================= */
+var gphNodes=[
+  {id:0,n:"Анна", x:120,y:60},
+  {id:1,n:"Борис",x:320,y:44},
+  {id:2,n:"Вера", x:520,y:66},
+  {id:3,n:"Глеб", x:180,y:180},
+  {id:4,n:"Дана", x:400,y:186},
+  {id:5,n:"Егор", x:580,y:170}
+];
+var gphEdges=[[0,1],[0,3],[1,2],[1,4],[2,5],[3,4],[4,5]];
+var gphSel=null,gphLogA=[];
+function gphNeighbors(id){var r=[];for(var i=0;i<gphEdges.length;i++){var e=gphEdges[i];if(e[0]===id)r.push(e[1]);if(e[1]===id)r.push(e[0]);}return r;}
+function gphRender(sel,lvl1,lvl2){
+  lvl1=lvl1||[];lvl2=lvl2||[];
+  var h="";
+  for(var i=0;i<gphEdges.length;i++){
+    var e=gphEdges[i],a=gphNodes[e[0]],b=gphNodes[e[1]];
+    var on=(sel!==null)&&((e[0]===sel&&lvl1.indexOf(e[1])>=0)||(e[1]===sel&&lvl1.indexOf(e[0])>=0));
+    h+='<line class="edge'+(on?" on":"")+'" x1="'+a.x+'" y1="'+a.y+'" x2="'+b.x+'" y2="'+b.y+'"/>';
+  }
+  for(var j=0;j<gphNodes.length;j++){
+    var nd=gphNodes[j],cls="node";
+    if(j===sel)cls+=" sel";else if(lvl1.indexOf(j)>=0)cls+=" n1";else if(lvl2.indexOf(j)>=0)cls+=" n2";
+    h+='<circle class="'+cls+'" cx="'+nd.x+'" cy="'+nd.y+'" r="26" onclick="gphPick('+j+')"/>';
+    h+='<text class="nlabel" x="'+nd.x+'" y="'+(nd.y+4)+'">'+nd.n+'</text>';
+  }
+  document.getElementById("gph-svg").innerHTML=h;
+}
+function gphPick(id){
+  gphSel=id;var fr=gphNeighbors(id);
+  gphRender(id,fr,[]);
+  var names=fr.map(function(i){return gphNodes[i].n;}).join(", ");
+  pushLog("gph-log",'(:'+gphNodes[id].n+')-[:FRIEND]->(?) → <span class="g">'+names+'</span> — 1 хоп по рёбрам',gphLogA);
+}
+function gphDepth2(){
+  if(gphSel===null){pushLog("gph-log",'<span class="r">Сначала кликните на человека</span>',gphLogA);return;}
+  var l1=gphNeighbors(gphSel),l2=[];
+  for(var i=0;i<l1.length;i++){
+    var nn=gphNeighbors(l1[i]);
+    for(var j=0;j<nn.length;j++){var c=nn[j];if(c!==gphSel&&l1.indexOf(c)<0&&l2.indexOf(c)<0)l2.push(c);}
+  }
+  gphRender(gphSel,l1,l2);
+  var names=l2.map(function(i){return gphNodes[i].n;}).join(", ")||"никого нового";
+  pushLog("gph-log",'Друзья друзей '+gphNodes[gphSel].n+' → <span class="b">'+names+'</span> — 2 хопа; в SQL это был бы рекурсивный JOIN',gphLogA);
+}
+function gphReset(){gphSel=null;gphLogA=[];gphRender(null);document.getElementById("gph-log").textContent="Кликните на человека — подсветятся его друзья (1 хоп). Кнопкой — друзья друзей (2 хопа).";}
+
+/* ================= BLOB ================= */
+var blobFiles,blobLog,blobN;
+var blobNames=["avatar.png · 240 KB","report.pdf · 1.2 MB","video.mp4 · 48 MB","backup.tar · 300 MB"];
+function blobRender(){
+  var h="";
+  for(var i=0;i<blobFiles.length;i++){h+='<div class="kvrow" id="blob-r'+i+'"><div class="kk">'+blobFiles[i][0]+'</div><div class="vv">'+blobFiles[i][1]+'</div></div>';}
+  document.getElementById("blob-list").innerHTML=h||'<div class="kvrow"><div class="kk">bucket пуст</div><div class="vv">—</div></div>';
+}
+function blobInit(){blobFiles=[];blobLog=[];blobN=0;blobRender();}
+function blobUp(){
+  var name=blobNames[blobN%blobNames.length];blobN++;
+  var key="files/"+blobN+"_"+name.split(" ")[0];
+  blobFiles.push([key,name]);blobRender();
+  pushLog("blob-log",'PUT '+key+' → байты в storage; в БД: <span class="b">{name, size, url:"cdn.example/'+key+'"}</span>',blobLog);
+}
+function blobGet(){
+  if(!blobFiles.length){pushLog("blob-log",'<span class="r">Bucket пуст — загрузите файл</span>',blobLog);return;}
+  var i=blobFiles.length-1;blobRender();
+  document.getElementById("blob-r"+i).classList.add("hit");
+  pushLog("blob-log",'GET cdn.example/'+blobFiles[i][0]+' → <span class="g">отдано через CDN</span>, минуя приложение',blobLog);
+}
+function blobReset(){blobInit();document.getElementById("blob-log").textContent="Файл (байты) кладётся под ключом; в БД остаются лишь метаданные + URL. Отдаётся через CDN.";}
+
+/* ================= GEO ================= */
+var geoPts=[
+  {x:90,y:70,n:"кафе"},{x:200,y:120,n:"аптека"},{x:150,y:190,n:"кафе"},
+  {x:330,y:80,n:"АЗС"},{x:300,y:170,n:"кафе"},{x:430,y:60,n:"аптека"},
+  {x:470,y:150,n:"кафе"},{x:560,y:100,n:"АЗС"},{x:600,y:200,n:"кафе"},{x:60,y:210,n:"АЗС"}
+];
+var geoCtr=null,geoLogA=[],GEO_R=110;
+function geoRender(){
+  var h="";
+  if(geoCtr!==null){var c=geoPts[geoCtr];h+='<circle class="radius" cx="'+c.x+'" cy="'+c.y+'" r="'+GEO_R+'"/>';}
+  for(var i=0;i<geoPts.length;i++){
+    var p=geoPts[i],cls="pt";
+    if(i===geoCtr)cls+=" ctr";
+    else if(geoCtr!==null){
+      var c2=geoPts[geoCtr],dx=p.x-c2.x,dy=p.y-c2.y;
+      if(Math.sqrt(dx*dx+dy*dy)<=GEO_R)cls+=" near";
+    }
+    h+='<circle class="'+cls+'" cx="'+p.x+'" cy="'+p.y+'" r="'+(i===geoCtr?9:6)+'" onclick="geoPick('+i+')"/>';
+    h+='<text class="ptlabel" x="'+(p.x+10)+'" y="'+(p.y+3)+'">'+p.n+'</text>';
+  }
+  document.getElementById("geo-svg").innerHTML=h;
+}
+function geoPick(i){
+  geoCtr=i;geoRender();
+  var c=geoPts[i],cnt=0;
+  for(var j=0;j<geoPts.length;j++){if(j===i)continue;var dx=geoPts[j].x-c.x,dy=geoPts[j].y-c.y;if(Math.sqrt(dx*dx+dy*dy)<=GEO_R)cnt++;}
+  pushLog("geo-log",'ST_DWithin(point, «'+c.n+'», r) → <span class="g">'+cnt+' объектов в радиусе</span> — индекс проверил только близкие ячейки',geoLogA);
+}
+function geoReset(){geoCtr=null;geoLogA=[];geoRender();document.getElementById("geo-log").textContent="Кликните точку — она станет центром запроса «найди в радиусе». Зелёные — попали в радиус, индекс отсёк далёкие.";}
+
+/* ---------- init dynamic UIs ---------- */
+relRender();kvInit();docInit();wcRender();seRender();olRender();tsRender();gphRender(null);blobInit();geoRender();
+
+/* ---------- in-page anchor navigation (no external base URL) ---------- */
+(function(){
+  document.addEventListener("click",function(e){
+    var a=e.target.closest&&e.target.closest('a[href^="#"]');
+    if(!a)return;
+    e.preventDefault();
+    var id=a.getAttribute("href").slice(1);
+    if(!id){window.scrollTo({top:0,behavior:"smooth"});return;}
+    var t=document.getElementById(id);
+    if(t)t.scrollIntoView({behavior:"smooth",block:"start"});
+  });
+})();
+
+/* ---------- nav scroll-spy ---------- */
+(function(){
+  var scroller=document.getElementById("chips");
+  var chips=Array.prototype.slice.call(document.querySelectorAll(".chip"));
+  var map={};chips.forEach(function(c){map[c.getAttribute("href").slice(1)]=c;});
+  function centerChip(c){
+    var sr=scroller.getBoundingClientRect(), cr=c.getBoundingClientRect();
+    var delta=(cr.left+cr.width/2)-(sr.left+sr.width/2);
+    if(Math.abs(delta)>4) scroller.scrollBy({left:delta,behavior:"smooth"});
+  }
+  var obs=new IntersectionObserver(function(entries){
+    entries.forEach(function(e){
+      if(e.isIntersecting){
+        chips.forEach(function(c){c.classList.remove("active");});
+        var c=map[e.target.id];
+        if(c){c.classList.add("active");centerChip(c);}
+      }
+    });
+  },{rootMargin:"-45% 0px -50% 0px",threshold:0});
+  document.querySelectorAll("section[id]").forEach(function(s){obs.observe(s);});
+})();
+</script>
+</body>
+</html>
